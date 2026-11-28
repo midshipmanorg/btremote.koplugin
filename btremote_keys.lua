@@ -125,12 +125,12 @@ direct: read from /dev/input by the plugin (otherwise via InkView/Input).
 Returns true = consumed (do not pass on to KOReader). ]]
 function Machine:feed(code, value, direct)
     local key = tostring(code)
-    local t = self.now()
+    -- Only query clock when direct or a prior direct event exists for this key (avoids gettimeofday on InkView-only devices)
     if direct then
-        self.last_direct[key] = t
+        self.last_direct[key] = self.now()
     else
         local last = self.last_direct[key]
-        if last and t - last < K.DEDUPE_S then
+        if last and self.now() - last < K.DEDUPE_S then
             return true
         end
     end
@@ -149,14 +149,17 @@ function Machine:feed(code, value, direct)
     end
 
     local btn = self.buttons[key]
-    if not btn or not (K.hasActions(btn.short) or K.hasActions(btn.long)) then
+    if not btn then return false end
+    local has_long = K.hasActions(btn.long)
+    local has_short = K.hasActions(btn.short)
+    if not (has_short or has_long) then
         return false
     end
 
     if value == 1 then
         local old = self.pressed[key]
         if old and old.timer then self.unschedule(old.timer) end
-        if K.hasActions(btn.long) then
+        if has_long then
             local p = { fired = false }
             p.timer = self.schedule(self.long_ms / 1000, function()
                 p.timer = nil
@@ -175,7 +178,7 @@ function Machine:feed(code, value, direct)
         self.pressed[key] = nil
         if p and not p.fired then
             if p.timer then self.unschedule(p.timer) end
-            if K.hasActions(btn.short) then
+            if has_short then
                 self.run(btn.short, code, false)
             end
         end

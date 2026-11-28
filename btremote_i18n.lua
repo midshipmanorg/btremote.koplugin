@@ -115,10 +115,16 @@ local catalogs = {
     },
 }
 
+-- Cache catalog lookup per gettext.current_lang to avoid pattern matching on every translated string
+local last_lang, last_cat
+
 local function translate(msgid)
     local lang = gettext.current_lang or "C"
-    local cat = catalogs[lang:match("^(%a%a)")]
-    local s = cat and cat[msgid]
+    if lang ~= last_lang then
+        last_lang = lang
+        last_cat = catalogs[lang:match("^(%a%a)")]
+    end
+    local s = last_cat and last_cat[msgid]
     if s then return s end
     return gettext(msgid)
 end

@@ -55,11 +55,17 @@ local function hasKeys(cap)
     return cap ~= nil and cap:match("[1-9a-fA-F]") ~= nil
 end
 
+-- Resolve lfs once at module load instead of pcall(require, ...) on every periodic scan
+local lfs
+do
+    local ok, mod = pcall(require, "libs/libkoreader-lfs")
+    if not ok then ok, mod = pcall(require, "lfs") end
+    if ok then lfs = mod end
+end
+
 local function listDir(path)
-    local ok, lfs = pcall(require, "libs/libkoreader-lfs")
-    if not ok then ok, lfs = pcall(require, "lfs") end
     local out = {}
-    if ok then
+    if lfs then
         local okd, iter, state = pcall(lfs.dir, path)
         if not okd then return out end
         for name in iter, state do out[#out + 1] = name end
@@ -117,6 +123,7 @@ function E.close(fd)
 end
 
 local evbuf = ffi.new("struct input_event[16]")
+local evbuf_size = ffi.sizeof(evbuf)
 local evsize = ffi.sizeof("struct input_event")
 
 --[[ Read everything pending. Returns: list of EV_KEY events
@@ -124,7 +131,7 @@ local evsize = ffi.sizeof("struct input_event")
 function E.read(fd)
     local out
     while true do
-        local n = tonumber(C.read(fd, evbuf, ffi.sizeof(evbuf)))
+        local n = tonumber(C.read(fd, evbuf, evbuf_size))
         if n < 0 then
             local err = ffi.errno()
             if err == EAGAIN or err == EINTR then return out, false end

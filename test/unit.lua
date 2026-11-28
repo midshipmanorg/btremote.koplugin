@@ -81,6 +81,17 @@ do
     ok(m:feed(109, 1, false) == true and #runs == 1, "same key shortly after via InkView: dropped")
     advance(0.5)
     ok(m:feed(109, 1, false) == true and #runs == 2, "via InkView later: counts again")
+    local now_calls = 0
+    local m2 = K.new{
+        now = function() now_calls = now_calls + 1 return 0 end,
+        schedule = function() end,
+        unschedule = function() end,
+        run = function() end,
+        buttons = K.defaultButtons(),
+    }
+    m2:feed(109, 1, false)
+    m2:feed(30, 1, false)
+    ok(now_calls == 0, "InkView-only feed without prior direct event skips clock query")
 end
 
 do
@@ -191,6 +202,36 @@ do
         "dbus-send --system --print-reply --reply-timeout=30000 --dest=org.bluez '/org/bluez/hci0/dev_X' org.bluez.Device1.Connect >/dev/null 2>&1 &",
         "BlueZ: Connect runs in the background")
     ok(#Z.parseObjects("").devices == 0, "BlueZ: empty output")
+    local st3 = Z.parseObjects([[
+      dict entry(
+         object path "/org/bluez/hci0/dev_22_33_44_55_66_77"
+         array [
+            dict entry(
+               string "org.bluez.Device1"
+               array [
+                  dict entry(
+                     string "Address"
+                     variant                         string "22:33:44:55:66:77"
+                  )
+                  dict entry(
+                     string "Paired"
+                     variant                         boolean false
+                  )
+                  dict entry(
+                     string "Paired"
+                     variant                         boolean true
+                  )
+                  dict entry(
+                     string "Icon"
+                     variant                         string "input-gaming"
+                  )
+               ]
+            )
+         ]
+      )]])
+    ok(#st3.devices == 1 and st3.devices[1].name == "22:33:44:55:66:77"
+        and st3.devices[1].paired == false and st3.devices[1].hid == true,
+        "BlueZ: first property wins, address fallback for name, input-* icon sets hid")
 end
 
 print(("%d tests, %d failures"):format(n, fails))

@@ -16,6 +16,29 @@ local HID_UUIDS = {
     ["00001812-0000-1000-8000-00805f9b34fb"] = true,
 }
 
+-- Properties extracted in a single pass per Adapter1/Device1 chunk (first occurrence wins, matching string.match)
+local ADAPTER_PROPS = { Powered = true, Address = true }
+local DEVICE_PROPS = {
+    Address = true, Alias = true, Name = true,
+    Paired = true, Trusted = true, Connected = true, Blocked = true, Icon = true,
+}
+
+local function extractProps(chunk, wanted)
+    local props = {}
+    for name, typ, val in chunk:gmatch('string "(%a+)"%s*variant%s+(%w+)%s+([^\n]*)') do
+        if wanted[name] and props[name] == nil then
+            if typ == "boolean" then
+                props[name] = val:sub(1, 4) == "true"
+            elseif typ == "string" or typ == "object" then
+                props[name] = val:match('"(.*)"')
+            else
+                props[name] = tonumber(val:match("^(%-?%d+)"))
+            end
+        end
+    end
+    return props
+end
+
 --[[ Parse the output of `dbus-send --print-reply … GetManagedObjects`.
 Returns: { adapters = { {path, powered, address} }, devices = { {path, address, name, paired, trusted,
 connected, blocked, uuids = {…}, icon, hid} } } ]]
@@ -28,16 +51,11 @@ function Z.parseObjects(text)
     end
     for i, s in ipairs(starts) do
         local chunk = text:sub(s.pos, (starts[i + 1] and starts[i + 1].pos or #text + 1) - 1)
-        local function prop(name)
-            local typ, val = chunk:match('string "' .. name .. '"%s*variant%s+(%w+)%s+([^\n]*)')
-            if not typ then return nil end
-            if typ == "boolean" then return val:match("^true") ~= nil end
-            if typ == "string" or typ == "object" then return val:match('"(.*)"') end
-            return tonumber(val:match("^(%-?%d+)"))
-        end
         if chunk:find('string "org.bluez.Adapter1"', 1, true) then
-            res.adapters[#res.adapters + 1] = { path = s.path, powered = prop("Powered"), address = prop("Address") }
+            local props = extractProps(chunk, ADAPTER_PROPS)
+            res.adapters[#res.adapters + 1] = { path = s.path, powered = props.Powered, address = props.Address }
         elseif chunk:find('string "org.bluez.Device1"', 1, true) then
+            local props = extractProps(chunk, DEVICE_PROPS)
             local uuids, hid = {}, false
             local list = chunk:match('string "UUIDs"%s*variant%s+array %[(.-)%]')
             if list then
@@ -47,18 +65,19 @@ function Z.parseObjects(text)
                     if HID_UUIDS[u] then hid = true end
                 end
             end
-            local icon = prop("Icon")
+            local icon = props.Icon
+            local address = props.Address
             res.devices[#res.devices + 1] = {
                 path = s.path,
-                address = prop("Address"),
-                name = prop("Alias") or prop("Name") or prop("Address"),
-                paired = prop("Paired") == true,
-                trusted = prop("Trusted") == true,
-                connected = prop("Connected") == true,
-                blocked = prop("Blocked") == true,
+                address = address,
+                name = props.Alias or props.Name or address,
+                paired = props.Paired == true,
+                trusted = props.Trusted == true,
+                connected = props.Connected == true,
+                blocked = props.Blocked == true,
                 icon = icon,
                 uuids = uuids,
-                hid = hid or (icon ~= nil and icon:match("^input%-") ~= nil),
+                hid = hid or (icon ~= nil and icon:sub(1, 6) == "input-"),
             }
         end
     end
